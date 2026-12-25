@@ -17,6 +17,7 @@ import check_config
 import collect_outputs
 import derive_honk_config
 import fetch_luci
+import prepare
 import release_notes
 import stage_release
 import variants
@@ -290,6 +291,52 @@ class LuciTests(Workspace):
         self.assertFalse(stale.exists())
         helper = self.root / 'package/luci-lib-daeuniverse/root/usr/libexec/daeuniverse-pkg'
         self.assertTrue(helper.stat().st_mode & 0o111)
+
+
+class PasswallPatchTests(Workspace):
+    BROKEN_MAKEFILE = (
+        'PKG_NAME:=shadowsocks-rust\n'
+        'PKG_VERSION:=1.24.0\n'
+        'PKG_RELEASE:=2\n'
+        'PKG_SOURCE:=$(PKG_NAME)-$(PKG_VERSION)-vendor.tar.zst\n'
+        'PKG_SOURCE_PROTO:=cargo-vendor-github\n'
+        'PKG_VENDOR_HASH:=a89865d1c5203de1b732017dd032e85f943d1592e8d3152eb7d2c4f3fca387bf\n'
+        'PKG_HASH:=27ab5b2afac5dbd037e08767efada6ca38a6a64e72ce05358f7ca7fe9e4ca895\n'
+    )
+
+    def write_makefile(self, content):
+        makefile = self.root / 'feeds/packages/net/shadowsocks-rust/Makefile'
+        makefile.parent.mkdir(parents=True, exist_ok=True)
+        makefile.write_text(content)
+        return makefile
+
+    def test_patches_broken_shadowsocks_rust_vendor_hash_once(self):
+        makefile = self.write_makefile(self.BROKEN_MAKEFILE)
+        with self.quiet():
+            self.assertTrue(prepare.patch_shadowsocks_rust(self.root))
+            self.assertFalse(prepare.patch_shadowsocks_rust(self.root))
+        updated = makefile.read_text()
+        self.assertIn('PKG_HASH:=skip\n', updated)
+        self.assertIn(
+            'PKG_VENDOR_HASH:=a89865d1c5203de1b732017dd032e85f943d1592e8d3152eb7d2c4f3fca387bf\n',
+            updated,
+        )
+
+    def test_leaves_fixed_or_newer_shadowsocks_rust_untouched(self):
+        fixed = self.BROKEN_MAKEFILE.replace(
+            prepare.SHADOWSOCKS_RUST_BROKEN_HASH,
+            '542396b6facd6af130920fe792a57df2c6d8be08e5eadcf5e87806ee4d6c30f9',
+        )
+        newer = self.BROKEN_MAKEFILE.replace('PKG_VERSION:=1.24.0', 'PKG_VERSION:=1.25.0')
+        for content in (fixed, newer):
+            makefile = self.write_makefile(content)
+            with self.quiet():
+                self.assertFalse(prepare.patch_shadowsocks_rust(self.root))
+            self.assertEqual(makefile.read_text(), content)
+
+    def test_missing_shadowsocks_rust_makefile_is_noop(self):
+        with self.quiet():
+            self.assertFalse(prepare.patch_shadowsocks_rust(self.root))
 
 
 if __name__ == '__main__':

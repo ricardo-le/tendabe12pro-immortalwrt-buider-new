@@ -77,9 +77,8 @@ def groups(release_dir):
 def main(release_dir, upload_dir):
     release_dir = pathlib.Path(release_dir)
     upload_dir = pathlib.Path(upload_dir)
-    # Both artifact downloads use continue-on-error, so this directory may not
-    # exist at all when a run produced nothing; fail with a clear message
-    # instead of a traceback from iterdir().
+    # When neither variant produced an artifact, this directory may not exist
+    # at all; fail with a clear message instead of a traceback from iterdir().
     if not release_dir.is_dir():
         sys.exit(f'no firmware artifacts under {release_dir}')
     if upload_dir.exists():

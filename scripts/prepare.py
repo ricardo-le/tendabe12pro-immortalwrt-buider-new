@@ -24,6 +24,32 @@ import prepare_xray
 import record_sources
 import variants
 
+# Upstream immortalwrt/packages commit ea985e80 (2026-12-23) switched
+# shadowsocks-rust 1.24.0 to cargo-vendor-github, but the vendor tarball is not
+# hosted on OpenWrt/ImmortalWrt mirrors and local gen-cargo-vendor-tarball.sh
+# produces a different zstd hash than PKG_HASH. Skipping only PKG_HASH for this
+# exact broken pair still enforces PKG_VENDOR_HASH on the upstream GitHub
+# tarball and Cargo.lock checksums during `cargo vendor --locked`.
+SHADOWSOCKS_RUST_BROKEN_VERSION = '1.24.0'
+SHADOWSOCKS_RUST_BROKEN_HASH = '27ab5b2afac5dbd037e08767efada6ca38a6a64e72ce05358f7ca7fe9e4ca895'
+
+
+def patch_shadowsocks_rust(root):
+    """Work around the broken upstream shadowsocks-rust 1.24.0 vendor hash."""
+    makefile = pathlib.Path(root) / 'feeds/packages/net/shadowsocks-rust/Makefile'
+    if not makefile.is_file():
+        return False
+    text = makefile.read_text()
+    version_line = f'PKG_VERSION:={SHADOWSOCKS_RUST_BROKEN_VERSION}\n'
+    hash_line = f'PKG_HASH:={SHADOWSOCKS_RUST_BROKEN_HASH}\n'
+    if version_line not in text or hash_line not in text or 'PKG_VENDOR_HASH:=' not in text:
+        return False
+    makefile.write_text(text.replace(hash_line, 'PKG_HASH:=skip\n', 1))
+    print(f'passwall: patched feeds/packages/net/shadowsocks-rust/Makefile '
+          f'(PKG_VERSION={SHADOWSOCKS_RUST_BROKEN_VERSION}: PKG_HASH -> skip; '
+          f'PKG_VENDOR_HASH and Cargo.lock remain enforced)')
+    return True
+
 
 def disable_options(config, prefixes):
     """Turn off selected options whose names start with one of the prefixes."""
@@ -56,6 +82,7 @@ def main():
         prepare_honk.prepare(root, repo)
     else:
         prepare_xray.prepare(root)
+        patch_shadowsocks_rust(root)
 
     config = root / '.config'
     shutil.copyfile(repo / spec['config'], config)

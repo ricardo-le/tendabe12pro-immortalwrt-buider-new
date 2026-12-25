@@ -114,34 +114,68 @@ jobs:
     needs: build
     # A failing variant must not throw away the firmware the other one built.
     if: ${{ !cancelled() }}
+    permissions:
+      contents: write
+      actions: read
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
 
-      # Download each artifact into a fixed directory. A pattern download with
-      # a single match would flatten the files into release/ (v4 behaviour),
-      # which breaks staging when the other variant failed.
+      - name: Check available firmware artifacts
+        id: artifacts
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          names="$(gh api --paginate "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/artifacts" \
+            --jq '.artifacts[] | select(.expired == false) | .name')"
+          passwall=false
+          honk=false
+          if [[ $'\n'"${names}"$'\n' == *$'\n'firmware-passwall$'\n'* ]]; then
+            passwall=true
+          fi
+          if [[ $'\n'"${names}"$'\n' == *$'\n'firmware-honk$'\n'* ]]; then
+            honk=true
+          fi
+          echo "passwall=${passwall}" >> "$GITHUB_OUTPUT"
+          echo "honk=${honk}" >> "$GITHUB_OUTPUT"
+          if [ "$passwall" = true ] || [ "$honk" = true ]; then
+            echo "any=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "any=false" >> "$GITHUB_OUTPUT"
+          fi
+          echo "Available firmware artifacts: passwall=${passwall}, honk=${honk}"
+
+      # Download each available artifact into a fixed directory. Only run the
+      # download when the artifact exists so a failed variant does not emit a
+      # spurious "Artifact not found" error in the publish job.
       - name: Download passwall firmware
+        if: steps.artifacts.outputs.passwall == 'true'
         uses: actions/download-artifact@v4
-        continue-on-error: true
         with:
           name: firmware-passwall
           path: release/firmware-passwall
 
       - name: Download honk firmware
+        if: steps.artifacts.outputs.honk == 'true'
         uses: actions/download-artifact@v4
-        continue-on-error: true
         with:
           name: firmware-honk
           path: release/firmware-honk
 
+      - name: Skip publish when no variant succeeded
+        if: steps.artifacts.outputs.any != 'true'
+        run: echo "No firmware artifacts were produced; skipping GitHub Release creation."
+
       - name: Stage release assets
+        if: steps.artifacts.outputs.any == 'true'
         run: python3 scripts/stage_release.py release upload
 
       - name: Write Release notes
+        if: steps.artifacts.outputs.any == 'true'
         run: python3 scripts/release_notes.py release release-notes.md
 
       - name: Publish GitHub Release
+        if: steps.artifacts.outputs.any == 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -150,5 +184,4 @@ jobs:
             --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" \
             --title "Tenda BE12 Pro $(date -u +%Y-%m-%d) #${GITHUB_RUN_NUMBER}" \
-            --notes-file release-notes.md \
-            --prerelease
+            --notes-file release-notes.md
