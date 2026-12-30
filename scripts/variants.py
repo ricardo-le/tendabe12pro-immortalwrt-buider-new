@@ -6,6 +6,21 @@ DEVICE = 'tenda_be12-pro'
 IMAGES_DIR = 'mediatek/filogic'
 KERNEL_PARTITION_BYTES = 6 * 1024 * 1024  # partition@780000, size 0x600000
 
+COMMON_REQUIRED = [
+    'CONFIG_TARGET_mediatek_filogic_DEVICE_tenda_be12-pro=y',
+    # Dropbear has no built-in SFTP server; without this neither WinSCP
+    # nor `sftp` can open a session.
+    'CONFIG_PACKAGE_openssh-sftp-server=y',
+    # MaoFan theme, home dashboard, backend collector, STUN helper, and
+    # nlbwmon for monthly per-device traffic history (maofan-screen is
+    # excluded as GL.iNet-only).
+    'CONFIG_PACKAGE_luci-theme-maofan=y',
+    'CONFIG_PACKAGE_luci-app-maofan=y',
+    'CONFIG_PACKAGE_maofan-data=y',
+    'CONFIG_PACKAGE_maofan-stun=y',
+    'CONFIG_PACKAGE_nlbwmon=y',
+]
+
 VARIANTS = {
     'passwall': {
         'title': 'Passwall + Xray',
@@ -15,13 +30,10 @@ VARIANTS = {
         'release_json': 'xray-prebuilt/release.json',
         'binary': 'usr/bin/xray',
         'required': [
-            'CONFIG_TARGET_mediatek_filogic_DEVICE_tenda_be12-pro=y',
+            *COMMON_REQUIRED,
             'CONFIG_PACKAGE_luci-app-passwall=y',
             'CONFIG_PACKAGE_luci-app-passwall_INCLUDE_Xray=y',
             'CONFIG_PACKAGE_xray-core=y',
-            # Dropbear has no built-in SFTP server; without this neither WinSCP
-            # nor `sftp` can open a session.
-            'CONFIG_PACKAGE_openssh-sftp-server=y',
         ],
         # AdGuardHome is not preinstalled, but it is deliberately NOT forbidden:
         # it can be added back from menuconfig at any time.
@@ -40,7 +52,7 @@ VARIANTS = {
         'release_json': 'honk-prebuilt/release.json',
         'binary': 'usr/bin/honk-core',
         'required': [
-            'CONFIG_TARGET_mediatek_filogic_DEVICE_tenda_be12-pro=y',
+            *COMMON_REQUIRED,
             'CONFIG_PACKAGE_honk=y',
             'CONFIG_PACKAGE_luci-app-honk=y',
             'CONFIG_PACKAGE_luci-lib-daeuniverse=y',
@@ -52,9 +64,6 @@ VARIANTS = {
             'CONFIG_PACKAGE_kmod-nfnetlink-queue=y',
             'CONFIG_PACKAGE_v2ray-geoip=y',
             'CONFIG_PACKAGE_v2ray-geosite=y',
-            # Same as the passwall variant: dropbear needs openssh-sftp-server
-            # to answer the sftp subsystem request.
-            'CONFIG_PACKAGE_openssh-sftp-server=y',
             'CONFIG_KERNEL_DEBUG_INFO=y',
             '# CONFIG_KERNEL_DEBUG_INFO_REDUCED is not set',
             '# CONFIG_KERNEL_DEBUG_INFO_BTF is not set',

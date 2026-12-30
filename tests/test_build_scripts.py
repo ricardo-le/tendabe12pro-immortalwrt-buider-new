@@ -17,6 +17,7 @@ import check_config
 import collect_outputs
 import derive_honk_config
 import fetch_luci
+import fetch_maofan
 import prepare
 import release_notes
 import stage_release
@@ -152,7 +153,8 @@ CONFIG_DEBUG_INFO=y
         names = ['honk', 'luci-app-honk', 'luci-lib-daeuniverse',
                  'vmlinux-btf-local', 'kmod-veth', 'kmod-nft-queue',
                  'kmod-nfnetlink-queue', 'kmod-sched-bpf', 'kmod-sched-core',
-                 'v2ray-geoip', 'v2ray-geosite', 'openssh-sftp-server']
+                 'v2ray-geoip', 'v2ray-geosite', 'openssh-sftp-server',
+                 'luci-theme-maofan', 'luci-app-maofan', 'maofan-data', 'maofan-stun', 'nlbwmon']
         manifest.write_text(''.join(f'{name} - 1-r1\n' for name in names))
         collect_outputs.check_manifest(manifest, 'honk')
         manifest.write_text(manifest.read_text() + 'xray-core - 1-r1\n')
@@ -181,7 +183,9 @@ class CollectTests(Workspace):
                 member.size = len(data)
                 archive.addfile(member, io.BytesIO(data))
         (images / 'immortalwrt-tenda_be12-pro.manifest').write_text(
-            'luci-app-passwall - 1-r1\nxray-core - 1-r1\nopenssh-sftp-server - 1-r1\n')
+            'luci-app-passwall - 1-r1\nxray-core - 1-r1\nopenssh-sftp-server - 1-r1\n'
+            'luci-theme-maofan - 1.3.6-r1\nluci-app-maofan - 1.3.6-r1\n'
+            'maofan-data - 1.3.6-r1\nmaofan-stun - 1.3.1-r1\nnlbwmon - 2025-06-02-r2\n')
         (self.root / 'source-commit.txt').write_text('abc\n')
         (self.root / 'source-metadata.json').write_text('{"variant":"passwall"}\n')
         return image
@@ -337,6 +341,80 @@ class PasswallPatchTests(Workspace):
     def test_missing_shadowsocks_rust_makefile_is_noop(self):
         with self.quiet():
             self.assertFalse(prepare.patch_shadowsocks_rust(self.root))
+
+
+class MaofanTests(Workspace):
+    def make_tarball(self, extra=None, skip=()):
+        buf = io.BytesIO()
+        prefix = 'luci-theme-maofan-1.3.6/packages/'
+        with tarfile.open(fileobj=buf, mode='w:gz') as tf:
+            for rel in fetch_maofan.REQUIRED:
+                if rel in skip:
+                    continue
+                content = (b'PKG_VERSION:=1.3.6\n' if rel == 'luci-theme-maofan/Makefile'
+                           else b'#!/bin/sh\nexit 0\n')
+                info = tarfile.TarInfo(prefix + rel)
+                info.size = len(content)
+                info.mode = 0o644
+                tf.addfile(info, io.BytesIO(content))
+            # Hardware-specific package that must be ignored
+            ignored = b'screen'
+            info = tarfile.TarInfo(prefix + 'maofan-screen/Makefile')
+            info.size = len(ignored)
+            tf.addfile(info, io.BytesIO(ignored))
+            for name, content in (extra or {}).items():
+                info = tarfile.TarInfo(name)
+                info.size = len(content)
+                tf.addfile(info, io.BytesIO(content))
+        return buf.getvalue()
+
+    def test_extracts_required_packages_sets_modes_and_activation_script(self):
+        archive = self.make_tarball()
+        with mock.patch.object(fetch_maofan, 'latest_tag', return_value=('v1.3.6', '2026-12-30T03:34:09Z')), \
+                mock.patch.object(fetch_maofan, 'fetch', return_value=archive):
+            with self.quiet():
+                meta = fetch_maofan.stage(self.root)
+        self.assertEqual(meta['ref'], 'v1.3.6')
+        self.assertEqual(meta['version'], '1.3.6')
+        self.assertFalse((self.root / 'package/maofan/maofan-screen').exists())
+        activate = self.root / 'package/maofan/luci-theme-maofan/root/etc/uci-defaults/99-luci-theme-maofan'
+        self.assertTrue(activate.is_file())
+        self.assertTrue(activate.stat().st_mode & 0o111)
+        script = activate.read_text()
+        self.assertIn("uci -q set luci.main.mediaurlbase='/luci-static/maofan'", script)
+        self.assertIn('[ "${PKG_UPGRADE:-0}" = "1" ] && exit 0', script)
+        for exec_rel in (
+            'luci-theme-maofan/root/etc/uci-defaults/30-luci-theme-maofan',
+            'maofan-data/root/etc/init.d/maofan-collector',
+            'maofan-data/root/usr/libexec/maofan-run',
+            'maofan-data/root/usr/libexec/maofan-upgrade.sh',
+            'maofan-data/root/usr/libexec/rpcd/maofan',
+        ):
+            self.assertTrue((self.root / 'package/maofan' / exec_rel).stat().st_mode & 0o111, exec_rel)
+        self.assertTrue((self.root / 'maofan.json').is_file())
+
+    def test_rejects_unsafe_tarball_paths_and_missing_required_files(self):
+        unsafe = self.make_tarball(extra={'../escape': b'bad'})
+        with self.assertRaises(RuntimeError):
+            fetch_maofan.extract_packages(unsafe, self.root / 'out')
+        incomplete = self.make_tarball(skip=('maofan-stun/src/maofan-stun.c',))
+        with self.assertRaises(RuntimeError):
+            fetch_maofan.extract_packages(incomplete, self.root / 'out')
+
+    def test_explicit_pin_does_not_fall_back(self):
+        with mock.patch.object(fetch_maofan, 'fetch', side_effect=RuntimeError('404')):
+            with self.quiet(), self.assertRaises(RuntimeError):
+                fetch_maofan.stage(self.root, ref='v9.9.9')
+
+    def test_api_failure_falls_back_to_default_tag(self):
+        archive = self.make_tarball()
+        with mock.patch.object(fetch_maofan, 'latest_tag', side_effect=RuntimeError('rate limited')), \
+                mock.patch.object(fetch_maofan, 'fetch', return_value=archive) as fetch_mock:
+            with self.quiet():
+                meta = fetch_maofan.stage(self.root)
+        self.assertTrue(meta['fallback'])
+        self.assertEqual(meta['ref'], fetch_maofan.DEFAULT_TAG)
+        self.assertIn(fetch_maofan.DEFAULT_TAG, fetch_mock.call_args[0][0])
 
 
 if __name__ == '__main__':

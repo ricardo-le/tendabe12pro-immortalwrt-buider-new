@@ -24,10 +24,13 @@ def load(release_dir):
     for directory, variant in groups(release_dir):
         record = json.loads((directory / 'variant.json').read_text())
         payload = json.loads((directory / f'{record["payload"]}-release.json').read_text())
+        maofan_path = directory / 'maofan-release.json'
+        maofan = json.loads(maofan_path.read_text()) if maofan_path.is_file() else None
         found[variant] = {
             'variant': record,
             'source': json.loads((directory / 'source-metadata.json').read_text()),
             'payload': payload,
+            'maofan': maofan,
         }
     if not found:
         sys.exit(f'no variant metadata under {release_dir}')
@@ -53,6 +56,10 @@ def variant_section(variant, data):
     version = record.get('kernel_version')
     if version:
         lines.append(f'- 内核版本：`{version}`')
+    maofan = data.get('maofan')
+    if maofan:
+        tag = maofan.get('ref') or maofan.get('version') or 'unknown'
+        lines.append(f'- 默认 LuCI 主题：MaoFan `{tag}`（`huladabang/luci-theme-maofan`）')
     if variant == 'passwall':
         lines.append(f'- Passwall feed 版本：`{source["passwall_version"]}`')
         lines.append(f'- Xray 官方版本：`{payload["tag"]}`'

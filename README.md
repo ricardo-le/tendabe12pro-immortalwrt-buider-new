@@ -14,6 +14,11 @@ Tenda BE12 Pro（mt7987a / mediatek-filogic）的 ImmortalWrt 固件，用 GitHu
 但流水线**不拦它**——想要就自己在 `menuconfig` 里勾回来，`check_config.py` 不会因此报错。
 两个变体都带 `openssh-sftp-server`：dropbear 自身没有 sftp 子系统，缺了它 WinSCP、FileZilla、
 `sftp` 都连不上（只装这一个子包，不装整套 openssh）。
+两个变体默认使用 [MaoFan（猫点饭）](https://github.com/huladabang/luci-theme-maofan) 主题与仪表盘
+（`luci-theme-maofan` + `luci-app-maofan` + `maofan-data` + `maofan-stun` + `nlbwmon`，不含仅适用于
+GL.iNet 设备的 `maofan-screen`）。`scripts/fetch_maofan.py` 在构建时拉取上游最新发布（可用
+`MAOFAN_REF` 固定 tag/commit），并写入 `99-luci-theme-maofan` 在首次启动时将默认主题切换为
+MaoFan；`luci-theme-bootstrap` 因 `luci-light` 依赖仍保留在镜像里作为兜底回退。
 
 ## 目录结构
 
@@ -29,6 +34,7 @@ scripts/prepare.py              # 变体准备总入口（CI 调它）
 scripts/prepare_xray.py         # 替换 feed 里源码编译的 Xray 为官方二进制
 scripts/prepare_honk.py         # 下载校验 honk 最新发布、铺设本地包
 scripts/fetch_luci.py           # 从上游 openwrt-packages 取最新 LuCI 页面，失败回退基线
+scripts/fetch_maofan.py         # 从上游拉取 MaoFan 主题与仪表盘，并设为默认主题
 scripts/derive_honk_config.py   # 从基准配置派生 honk 版配置
 scripts/check_config.py         # 校验 defconfig 没丢设备/包，且没混入对方包
 scripts/record_sources.py       # 记录实际使用的源码与 feed 提交

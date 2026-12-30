@@ -161,6 +161,9 @@ def collect(root, destination, variant):
     luci = root / 'luci-apps.json'
     if luci.is_file():
         shutil.copy2(luci, destination / f'{spec["payload"]}-luci-apps.json')
+    maofan = root / 'maofan.json'
+    if maofan.is_file():
+        shutil.copy2(maofan, destination / 'maofan-release.json')
     shutil.copy2(root / 'source-commit.txt', destination / 'immortalwrt-commit.txt')
     shutil.copy2(root / 'source-metadata.json', destination / 'source-metadata.json')
 

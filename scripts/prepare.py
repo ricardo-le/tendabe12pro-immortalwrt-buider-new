@@ -19,6 +19,7 @@ import sys
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 
 import check_config
+import fetch_maofan
 import prepare_honk
 import prepare_xray
 import record_sources
@@ -83,6 +84,8 @@ def main():
     else:
         prepare_xray.prepare(root)
         patch_shadowsocks_rust(root)
+
+    fetch_maofan.stage(root)
 
     config = root / '.config'
     shutil.copyfile(repo / spec['config'], config)
